@@ -7,12 +7,11 @@ if ($_SERVER['REQUEST_METHOD'] !== 'POST') {
     exit;
 }
 
-$configFile = __DIR__ . '/config.php';
-if (!file_exists($configFile)) {
-    http_response_code(500);
-    echo json_encode(['success' => false, 'message' => 'Файл config.php не найден на сервере']);
-    exit;
-}
+// Если config.php еще не создан, берем настройки из config.example.php (для удобного теста)
+$configFile = file_exists(__DIR__ . '/config.php') 
+    ? __DIR__ . '/config.php' 
+    : __DIR__ . '/config.example.php';
+
 $config = require $configFile;
 
 // Защита от спам-ботов
@@ -25,7 +24,7 @@ $name    = htmlspecialchars(trim($_POST['name'] ?? 'Не указано'), ENT_Q
 $phone   = htmlspecialchars(trim($_POST['phone'] ?? ''), ENT_QUOTES, 'UTF-8');
 $service = htmlspecialchars(trim($_POST['service'] ?? 'Консультация'), ENT_QUOTES, 'UTF-8');
 $area    = htmlspecialchars(trim($_POST['area'] ?? ''), ENT_QUOTES, 'UTF-8');
-$pageUrl = htmlspecialchars($_SERVER['HTTP_REFERER'] ?? 'Не определена', ENT_QUOTES, 'UTF-8');
+$pageUrl = htmlspecialchars($_SERVER['HTTP_REFERER'] ?? 'Локальный тест', ENT_QUOTES, 'UTF-8');
 
 $digitsOnly = preg_replace('/\D/', '', $phone);
 if (strlen($digitsOnly) < 10) {
@@ -33,16 +32,29 @@ if (strlen($digitsOnly) < 10) {
     exit;
 }
 
-$areaText = !empty($area) ? "\n📐 **Площадь объекта:** {$area} м²" : "";
+$areaText = !empty($area) ? "\n📐 Площадь объекта: {$area} м²" : "";
 
-$messageText = "🏗 **Новая заявка с сайта!**\n\n"
-             . "👤 **Клиент:** {$name}\n"
-             . "📞 **Телефон:** `{$phone}`\n"
-             . "🔨 **Задача:** {$service}"
+$messageText = "🏗 Новая заявка с сайта!\n"
+             . "👤 Клиент: {$name}\n"
+             . "📞 Телефон: {$phone}\n"
+             . "🔨 Задача: {$service}"
              . $areaText . "\n"
-             . "🌐 **Страница:** {$pageUrl}\n"
-             . "🕒 **Время:** " . date('d.m.Y H:i');
+             . "🌐 Страница: {$pageUrl}\n"
+             . "🕒 Время: " . date('d.m.Y H:i');
 
+// ДЕМО-РЕЖИМ ДЛЯ ТЕСТИРОВАНИЯ БЕЗ ЮРЛИЦА
+if (!empty($config['demo_mode'])) {
+    $logEntry = "=== УВЕДОМЛЕНИЕ В MAX ===\n" . $messageText . "\n=========================\n\n";
+    file_put_contents(__DIR__ . '/max-messages.log', $logEntry, FILE_APPEND);
+    
+    echo json_encode([
+        'success' => true,
+        'message' => '[ТЕСТ MAX] Заявка принята и записана в лог уведомлений менеджера!'
+    ]);
+    exit;
+}
+
+// БОЕВАЯ ОТПРАВКА В MAX BOT API
 $apiUrl = "https://max.ru" . urlencode($config['max_chat_id']);
 
 $payload = json_encode([
